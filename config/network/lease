@@ -1,0 +1,37 @@
+#!/bin/sh
+[ "$interface" = wlan0 ] || exit 1
+
+# Only this hook manages resolv.conf on Surco. Never carry DNS across networks.
+write_dns() (
+  set -eu
+  file=/etc/resolv.conf
+  [ ! -L "$file" ] || exit 1
+  tmp=$(mktemp "${file}.surco.XXXXXX")
+  trap 'rm -f "$tmp"' EXIT
+  printf '%s\n' "$1" | awk '
+    BEGIN { print "# Surco - wlan0 DHCPv4" }
+    {
+      for (i = 1; i <= NF; i++) {
+        n = split($i, a, /[.]/)
+        if (n != 4 || a[1] == 0 || a[1] >= 224) continue
+        for (j = 1; j <= 4; j++)
+          if (a[j] !~ /^[0-9]+$/ || length(a[j]) > 3 || a[j]+0 > 255) break
+        if (j == 5 && !seen[$i]++) print "nameserver", $i
+      }
+    }' >"$tmp"
+  chmod 0644 "$tmp"
+  mv -f "$tmp" "$file"
+)
+
+case "$1" in
+ bound|renew)
+  ip addr replace "$ip/${mask:-24}" dev wlan0 valid_lft "$lease" preferred_lft "$lease" || exit 1
+  [ -z "$router" ] || ip route replace default via "${router%% *}" dev wlan0 metric 600 || exit 1
+  write_dns "${dns:-}" || exit 1
+  grep -q '^nameserver ' /etc/resolv.conf || echo 'Surco: DHCP did not supply usable DNS servers' >&2
+ ;;
+ deconfig)
+  write_dns "" || exit 1
+  ip -4 addr flush dev wlan0 scope global dynamic
+ ;;
+esac

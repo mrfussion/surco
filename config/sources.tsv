@@ -1,0 +1,6 @@
+component	revision	url
+linux	8b626d0a4f6f39a6c12bf6ea4ed61744e4f7a54e	https://github.com/dpavlin/linux.git
+u-boot	385640388c84e405f817f8e747d4febaa0be0de5	https://github.com/dpavlin/u-boot.git
+tegrarcm	f6a46f1b342fe5ff531281e605b52b2a604a8aac	https://github.com/NVIDIA/tegrarcm.git
+cbootimage-configs	f6bcc47e229e5b5466d2a6f091b860fc1edfa595	https://github.com/dpavlin/cbootimage-configs.git
+sl3	01099892261b55ec5ee814292d840eeb664c1904	https://github.com/nvgeele/snd-rane-sl3.git

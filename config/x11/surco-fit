@@ -1,0 +1,33 @@
+#!/usr/bin/python3
+"""Fit ScummVM on a dedicated X server, including mode changes."""
+import ctypes as c
+import re
+import subprocess
+
+x = c.CDLL('libX11.so.6')
+x.XOpenDisplay.restype = c.c_void_p
+x.XRootWindow.restype = c.c_ulong
+d = c.c_void_p(x.XOpenDisplay(None))
+if not d:
+    raise SystemExit(1)
+root = c.c_ulong(x.XRootWindow(d, x.XDefaultScreen(d)))
+# SubstructureNotifyMask observes children without acting as a window manager.
+x.XSelectInput(d, root, 1 << 19)
+x.XSync(d, 0)
+event = (c.c_long * 24)()
+pattern = re.compile(r'(?im)^\s*(0x[0-9a-f]+) "ScummVM .*?\("scummvm" "scummvm"\)\s+(\d+)x(\d+)\+(-?\d+)\+(-?\d+)')
+while True:
+    tree = subprocess.check_output(['xwininfo', '-root', '-tree'], text=True)
+    match = pattern.search(tree)
+    if match:
+        geo = (c.c_int * 7)()
+        args = [c.byref(geo, i * c.sizeof(c.c_int)) for i in range(7)]
+        if x.XGetGeometry(d, root, *args):
+            w, h = geo[3], geo[4]
+            if tuple(map(int, match.groups()[1:])) != (w, h, 0, 0):
+                x.XMoveResizeWindow(d, c.c_ulong(int(match[1], 16)), 0, 0, w, h)
+                x.XFlush(d)
+    while True:
+        x.XNextEvent(d, event)
+        if event[0] in (19, 22):
+            break

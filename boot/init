@@ -1,0 +1,20 @@
+#!/bin/sh
+export PATH=/bin:/sbin
+/bin/busybox mount -t devtmpfs devtmpfs /dev 2>/dev/null
+/bin/busybox mount -t proc proc /proc
+/bin/busybox mount -t sysfs sysfs /sys
+stop_boot() {
+ echo "PHJ00: SD boot check failed. Power off and inspect the SD card."
+ while :; do /bin/busybox sleep 60; done
+}
+# Keep the original device discovery delay without opening an interactive shell.
+/bin/busybox sleep 6
+[ "$(cat /sys/block/mmcblk1/device/type)" = SD ] || stop_boot
+[ "$(cat /sys/block/mmcblk1/mmcblk1p2/start)" = 264192 ] || stop_boot
+/bin/busybox mkdir -p /tmp/sd || stop_boot
+/bin/busybox mount -t ext4 -o ro /dev/mmcblk1p2 /tmp/sd || stop_boot
+[ -x /tmp/sd/lib/systemd/systemd ] || stop_boot
+for fs in sys dev proc; do
+ /bin/busybox mount -o move /$fs /tmp/sd/$fs || stop_boot
+done
+exec /bin/busybox switch_root /tmp/sd /sbin/init

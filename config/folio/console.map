@@ -1,0 +1,10 @@
+control alt keycode 2 = Console_1
+control alt keycode 3 = Console_2
+control alt keycode 4 = Console_3
+control alt keycode 105 = Decr_Console
+control alt keycode 106 = Incr_Console
+# Surco buttons. Readline handles these sequences only at a local Bash prompt.
+plain keycode 158 = F63
+plain keycode 172 = F64
+string F63 = "\033[91~"
+string F64 = "\033[92~"

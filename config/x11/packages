@@ -1,0 +1,13 @@
+xserver-xorg-core
+xserver-xorg-input-libinput
+xserver-xorg-video-fbdev
+xinit
+xauth
+x11-xserver-utils
+x11-utils
+xterm
+fonts-dejavu-core
+openbox
+dbus-user-session
+libpam-systemd
+xinput

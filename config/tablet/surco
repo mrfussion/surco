@@ -1,0 +1,297 @@
+#!/usr/bin/python3 -I
+"""Surco command line for the ThinkPad Tablet."""
+import os
+import re
+from pathlib import Path
+import subprocess
+import sys
+import time
+
+HELP = """Surco · Lenovo ThinkPad Tablet
+
+Uso
+  surco SECCIÓN [opción]
+
+Secciones
+  status    Resumen de la tablet
+  panel     Indicadores de color en la esquina derecha
+  bat       Batería y capacidad
+  touch     Pantalla táctil
+  rotary    Orientación y bloqueo
+  wifi      Conexiones Wi-Fi
+  bt        Bluetooth
+  usb       Consola USB y periféricos
+  x         Sesión gráfica y aplicaciones
+
+Ejemplos
+  surco wifi menu       Administrar Wi-Fi
+  surco panel up        Dibujar arriba a la derecha
+  surco rotary          Ver el estado y las opciones de rotación
+  surco rotary lock     Fijar la orientación actual
+  surco touch off       Apagar el táctil
+  surco bat percent     Obtener solo el porcentaje, sin el signo %
+  surco x scummvm       Abrir ScummVM sin escritorio
+
+Usá surco SECCIÓN show para obtener una sola línea de estado.
+Las consultas no requieren sudo. Los cambios pueden pedir contraseña."""
+
+OPTIONS = {
+    'wifi': [('menu', 'Buscar redes y elegir perfiles con dialog')],
+    'bt': [('menu', 'Consultar Bluetooth y equipos emparejados')],
+    'panel': [('up', 'Dibujar arriba a la derecha'),
+              ('down', 'Dibujar abajo a la derecha')],
+    'bat': [('percent', 'Devolver solo el número de 0 a 100, útil para scripts')],
+    'touch': [('on', 'Encender el panel'), ('off', 'Apagar el panel'),
+              ('toggle', 'Alternar como el botón físico y guardar el estado')],
+    'rotary': [('lock', 'Fijar la orientación actual'),
+               ('unlock', 'Volver a la rotación automática'),
+               ('toggle', 'Alternar entre bloqueo y rotación automática')],
+    'usb': [('tty', 'Activar el login por USB si está detenido'),
+            ('host', 'No disponible en el puerto TTY de BT2. Usá la funda.')],
+    'x': [('start', 'Abrir Openbox desde una consola local'),
+          ('PROGRAMA [args]', 'Iniciar una aplicación sin escritorio')],
+}
+EXAMPLES = {'wifi': 'surco wifi menu', 'bt': 'surco bt menu', 'panel': 'surco panel up', 'bat': 'surco bat percent', 'touch': 'surco touch on',
+            'rotary': 'surco rotary lock', 'usb': 'surco usb show',
+            'x': 'surco x scummvm'}
+BATTERY = Path('/run/phj-battery/status')
+PANEL = Path('/sys/bus/spi/drivers/surco_touch/spi0.0/touch_enabled')
+ROT = Path('/run/phj-rotate/state')
+UDC = Path('/sys/class/udc/ci_hdrc.0')
+USB = Path('/sys/bus/usb/devices')
+TTY = Path('/dev/ttyGS0')
+GETTY = 'serial-getty@ttyGS0.service'
+CTL = '/usr/bin/systemctl'
+SELF = '/usr/local/bin/surco'
+
+
+def admin(group, action):
+    if os.geteuid() != 0:
+        os.execv('/usr/bin/sudo', ['sudo', '--', SELF, group, action])
+
+
+def touch(action):
+    if action != 'show':
+        admin('touch', action)
+        subprocess.run(['/usr/bin/python3', '-I', '-B',
+                        '/usr/local/lib/surco/surco-panel', action], check=True,
+                       stdout=subprocess.DEVNULL)
+    value = PANEL.read_text().strip()
+    print('Táctil', {'1': 'on', '0': 'off'}[value])
+
+
+def rotation():
+    angle, mode = ROT.read_text().split()
+    return int(angle) * 90, {'bloqueada': True, 'auto': False}[mode]
+
+
+def rotary(action):
+    if action != 'show':
+        admin('rotary', action)
+    degrees, locked = rotation()
+    if action != 'show':
+        target = not locked if action == 'toggle' else action == 'lock'
+        if target != locked:
+            subprocess.run([CTL, 'kill', '--kill-who=main', '--signal=USR1',
+                            'phj-rotate.service'], check=True)
+            for _ in range(30):
+                time.sleep(.1)
+                degrees, locked = rotation()
+                if target == locked:
+                    break
+            else:
+                raise RuntimeError('La rotación no confirmó el cambio.')
+    print('Rotación', 'bloqueada' if locked else 'auto', f'· {degrees}°')
+
+
+def usb(action):
+    if action == 'host':
+        print('BT2 no permite pasar el puerto TTY a host. Usá el USB de la funda.',
+              file=sys.stderr)
+        return 3
+    serial = TTY.exists() and (UDC / 'function').read_text().strip() == 'g_serial'
+    if action == 'tty' and not serial:
+        raise RuntimeError('El kernel no ofrece la consola USB ttyGS0.')
+    if serial:
+        active = subprocess.run([CTL, 'is-active', '--quiet', GETTY]).returncode == 0
+        if action == 'tty' and not active:
+            admin('usb', action)
+            subprocess.run([CTL, 'start', GETTY], check=True)
+            active = subprocess.run([CTL, 'is-active', '--quiet', GETTY]).returncode == 0
+            if not active:
+                raise RuntimeError('No se inició la consola USB.')
+        state = (UDC / 'state').read_text().strip()
+        console = f"ttyGS0 {state} · login {'activo' if active else 'inactivo'}"
+    else:
+        console = 'ttyGS0 no disponible'
+    ports = sorted(USB.glob('usb[0-9]*'))
+    names = []
+    for p in sorted(USB.glob('[0-9]*-*/product')):
+        try:
+            names.append(p.read_text().strip())
+        except FileNotFoundError:
+            continue
+    devices = ' '.join(', '.join(names).split()) or 'sin periféricos'
+    print(f'USB · {console} · host ({len(ports)} buses) · {devices}')
+
+
+def battery_reading():
+    with BATTERY.open() as source:
+        if time.time() - os.fstat(source.fileno()).st_mtime >= 120:
+            raise RuntimeError('Sin lectura reciente de batería.')
+        line = source.readline().strip()
+    match = re.match(r'Batería (\d{1,3})%', line)
+    if not match or int(match[1]) > 100:
+        raise RuntimeError('Batería sin lectura válida.')
+    return match[1], line
+
+
+def bat(action):
+    percent, line = battery_reading()
+    print(percent if action == 'percent' else line)
+
+
+def graphics(action):
+    displays = sorted(p.name[1:] for p in Path('/tmp/.X11-unix').glob('X[0-9]*')
+                      if p.is_socket() and p.name[1:].isdigit())
+    print('X ·', 'activa en ' + ', '.join(':' + d for d in displays)
+          if displays else 'inactiva')
+
+
+def launch(rest):
+    if os.geteuid() == 0 or os.getenv('DISPLAY'):
+        raise RuntimeError('Ejecutá surco x como usuario común desde una consola local.')
+    if rest[0] == 'start':
+        os.execv('/usr/bin/startx', ['startx'])
+    cmd = '/usr/local/bin/surco-x'
+    os.execv(cmd, [cmd, *rest])
+
+
+def read_flag(path, yes, no):
+    try:
+        value = path.read_text().strip()
+    except OSError:
+        return None
+    return True if value == yes else False if value in no else None
+
+
+def indicators():
+    try:
+        level = int(battery_reading()[0])
+        battery = (f'BAT {level:3}%', 31 if level <= 15 else 33 if level <= 30 else 32)
+    except (ValueError, OSError, RuntimeError):
+        battery = ('BAT  --%', 33)
+    wifi = read_flag(Path('/sys/class/net/wlan0/operstate'), 'up', ('down', 'dormant'))
+    # HCI presence only. Never probe or power up the radio.
+    bt = any(Path('/sys/class/bluetooth').glob('hci[0-9]*'))
+    touch_on = read_flag(PANEL, '1', ('0',))
+    try:
+        _, locked = rotation()
+        rot = ('ROT LOCK', 33) if locked else ('ROT AUTO', 36)
+    except (OSError, KeyError, ValueError):
+        rot = ('ROT  -- ', 33)
+
+    def lamp(label, state):
+        symbol, color = {True: ('•', 32), False: ('○', 31), None: ('?', 33)}[state]
+        return (label + ' ' + symbol, color)
+
+    return [('SURCO', 36), battery, lamp('WIFI', wifi), lamp('BT', bt),
+            lamp('TOUCH', touch_on), rot]
+
+
+def draw_panel(items, position, width, height, color):
+    # All glyphs are single-cell characters in the tablet's console font.
+    parts = list(items)
+    def length():
+        return sum(len(text) for text, _ in parts) + 3 * (len(parts) - 1)
+    if position != 'show':
+        if height < 2:
+            raise RuntimeError('La consola necesita dos filas como mínimo.')
+        if length() >= width:
+            parts.pop(0)
+        while len(parts) > 1 and length() >= width:
+            parts.pop()
+        if length() >= width:
+            raise RuntimeError('Consola demasiado angosta.')
+    def paint(text, code):
+        if not color:
+            return text
+        label, space, value = text.rpartition(' ')
+        return f'{label}{space}\033[1;{code}m{value}\033[0m'
+    line = ' | '.join(paint(*item) for item in parts)
+    if position == 'show':
+        return line
+    row = 1 if position == 'up' else height
+    # Leave the last cell alone to avoid wrapping on the bottom row.
+    return f'\0337\033[{row};{width-length()}H{line}\0338'
+
+
+def panel(action):
+    fd = sys.stdout.fileno() if sys.stdout.isatty() else None
+    if action == 'show' or fd is None or os.getenv('TERM') == 'dumb':
+        print(draw_panel(indicators(), 'show', 0, 0, False))
+        return
+    size = os.get_terminal_size(fd)
+    text = draw_panel(indicators(), action, *size, not os.getenv('NO_COLOR'))
+    os.write(fd, text.encode('utf-8'))
+
+
+def radio(group, action):
+    if action == 'menu':
+        cmd = '/usr/local/lib/surco/surco-radio'
+        os.execv(cmd, [cmd, group])
+    if group == 'wifi':
+        state = read_flag(Path('/sys/class/net/wlan0/operstate'), 'up', ('down', 'dormant'))
+        print('Wi-Fi ·', {True: 'con enlace', False: 'sin enlace', None: 'sin datos'}[state])
+    elif 'systemd.mask=bluetooth.service' in Path('/proc/cmdline').read_text().split():
+        print('Bluetooth · bloqueado en este arranque')
+    else:
+        print('Bluetooth ·', 'controlador detectado' if any(Path('/sys/class/bluetooth').glob('hci[0-9]*')) else 'sin controlador')
+
+
+GROUPS = {'wifi': lambda a: radio('wifi', a), 'bt': lambda a: radio('bt', a), 'bat': bat, 'touch': touch, 'rotary': rotary, 'usb': usb, 'x': graphics, 'panel': panel}
+HELP_FLAGS = ('help', '-h', '--help')
+
+
+def guide(group, stream):
+    print(f'\nOpciones de surco {group}', file=stream)
+    for name, description in [('show', 'Mostrar solo la línea de estado'), *OPTIONS[group]]:
+        print(f'  {name:<16} {description}', file=stream)
+    print(f'\nEjemplo  {EXAMPLES[group]}', file=stream)
+
+
+def main(args):
+    if not args or (len(args) == 1 and args[0] in HELP_FLAGS):
+        print(HELP)
+        return 0
+    if args == ['status']:
+        return max(main([group, 'show']) for group in GROUPS if group != 'panel')
+    if len(args) == 2 and args[0] == 'help':
+        args = [args[1], '--help']
+    group, rest = args[0], args[1:]
+    if group == 'bluetooth':
+        group = 'bt'
+    if group not in GROUPS:
+        print('Comando inválido.\n' + HELP, file=sys.stderr)
+        return 2
+    describe = not rest or (len(rest) == 1 and rest[0] in HELP_FLAGS)
+    action = 'show' if describe or rest == ['status'] else rest[0]
+    try:
+        if group == 'x' and action not in ('show', 'status', *HELP_FLAGS):
+            if not action.startswith('-') and (action != 'start' or len(rest) == 1):
+                return launch(rest)
+        if len(rest) > 1 or action not in ('show', *(k for k, _ in OPTIONS[group])):
+            print(f'Opción inválida para surco {group}.', file=sys.stderr)
+            guide(group, sys.stderr)
+            return 2
+        result = GROUPS[group](action) or 0
+    except (OSError, RuntimeError, KeyError, ValueError, subprocess.CalledProcessError) as e:
+        print(f'Surco · {group} · {e}', file=sys.stderr)
+        result = 1
+    if describe:
+        guide(group, sys.stdout if result == 0 else sys.stderr)
+    return result
+
+
+if __name__ == '__main__':
+    sys.exit(main(sys.argv[1:]))

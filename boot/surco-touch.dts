@@ -1,0 +1,26 @@
+// SPDX-License-Identifier: GPL-2.0
+#include "phj00-bt.dts"
+/ {
+    model = "Surco - Lenovo ThinkPad Tablet PHJ00";
+    spi@7000d400 {
+        status = "okay";
+        touchscreen@0 {
+            compatible = "surco,ntrig-spi";
+            reg = <0>;
+            spi-max-frequency = <3000000>;
+            power-gpios = <&gpio TEGRA_GPIO(A, 5) GPIO_ACTIVE_HIGH>;
+            oe-gpios = <&gpio TEGRA_GPIO(Q, 7) GPIO_ACTIVE_HIGH>;
+            ready-gpios = <&gpio TEGRA_GPIO(V, 6) GPIO_ACTIVE_HIGH>;
+        };
+    };
+};
+
+/* The base board's later conf_ate overrides the SPI1 output groups.
+ * Leave SPIF (MISO) as input; retain the original SPID and SPIE settings.
+ */
+&state_default {
+    conf_ate {
+        nvidia,pins = "ate", "csus", "dap3", "gmd", "gpv", "owc",
+                      "spia", "spib", "spic", "spig";
+    };
+};

@@ -1,0 +1,13 @@
+[Unit]
+Description=Surco console log level before login
+Wants=getty-pre.target
+Before=getty-pre.target
+After=systemd-sysctl.service
+
+[Service]
+Type=oneshot
+ExecStart=/bin/sh -ec 'echo N > /sys/module/printk/parameters/ignore_loglevel && dmesg -n 3'
+RemainAfterExit=yes
+
+[Install]
+WantedBy=getty.target

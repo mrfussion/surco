@@ -1,0 +1,4 @@
+# Debian Xsession: keep explicit clients and personal sessions authoritative.
+if [ -z "${STARTUP:-}" ] && [ ! -f "$HOME/.xsession" ] && [ ! -f "$HOME/.Xsession" ]; then
+    STARTUP=/usr/local/bin/surco-session
+fi

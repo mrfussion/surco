@@ -1,0 +1,3 @@
+#!/bin/sh
+release=$(uname -r)
+printf 'Surco  |  Linux %s  |  %s\n' "${release%%-phj00-*}" "$(uname -m)"

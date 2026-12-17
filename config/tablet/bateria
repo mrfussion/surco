@@ -1,0 +1,8 @@
+#!/bin/sh
+f=/run/phj-battery/status
+if [ -r "$f" ] && [ "$(find "$f" -mmin -2)" ]; then
+    cat "$f"
+else
+    echo "Sin lectura reciente. Consultá systemctl status phj-battery" >&2
+    exit 1
+fi

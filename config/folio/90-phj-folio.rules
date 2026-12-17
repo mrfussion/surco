@@ -1,0 +1,1 @@
+ACTION=="add", SUBSYSTEM=="input", KERNEL=="event*", ATTRS{idVendor}=="1241", ATTRS{idProduct}=="0003", ENV{ID_MODEL}=="ThinkPad_Tablet", SYMLINK=="input/by-id/usb-Lenovo_ThinkPad_Tablet-event-*", TAG+="systemd", ENV{SYSTEMD_WANTS}+="phj-folio@%k.service"

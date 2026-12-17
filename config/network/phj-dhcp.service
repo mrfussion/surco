@@ -1,0 +1,11 @@
+[Unit]
+Description=Surco Wi-Fi DHCPv4
+After=wpa_supplicant@wlan0.service sys-subsystem-net-devices-wlan0.device
+Requires=wpa_supplicant@wlan0.service
+BindsTo=sys-subsystem-net-devices-wlan0.device
+[Service]
+ExecStart=/usr/local/lib/phj/busybox udhcpc -f -i wlan0 -s /usr/local/lib/phj/lease
+Restart=on-failure
+RestartSec=5
+[Install]
+WantedBy=multi-user.target

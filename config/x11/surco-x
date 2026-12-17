@@ -1,0 +1,18 @@
+#!/usr/bin/python3
+"""Start one X client from a local VT. Preserve argv across startx."""
+import json
+import os
+import shutil
+import sys
+
+if len(sys.argv) < 2 or sys.argv[1] in ('--help', '-h'):
+    print('surco-x PROGRAMA [argumentos...]')
+    sys.exit(0 if len(sys.argv) > 1 else 2)
+if os.geteuid() == 0 or os.getenv('DISPLAY'):
+    sys.exit('Usá una consola local con tu usuario común, fuera de X.')
+os.environ['PATH'] += ':/usr/games'
+app = shutil.which(sys.argv[1])
+if not app:
+    sys.exit('No se encontró ' + sys.argv[1])
+os.environ['SURCO_CLIENT'] = json.dumps([os.path.abspath(app), *sys.argv[2:]])
+os.execv('/usr/bin/startx', ['startx', '/usr/local/bin/surco-session', '--', '-nolisten', 'tcp'])

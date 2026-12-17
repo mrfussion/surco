@@ -1,0 +1,14 @@
+[Unit]
+Description=ThinkPad Keyboard Folio %I
+BindsTo=dev-input-%i.device
+After=dev-input-%i.device
+
+[Service]
+ExecStart=/usr/sbin/thd --triggers /etc/phj00/keys.conf /dev/input/%i
+Restart=on-failure
+NoNewPrivileges=yes
+ProtectSystem=strict
+ReadWritePaths=/run
+ProtectHome=yes
+PrivateTmp=yes
+StandardOutput=null

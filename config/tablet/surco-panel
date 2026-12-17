@@ -1,0 +1,76 @@
+#!/usr/bin/python3
+"""Toggle the PHJ00 SPI panel independently of graphical sessions."""
+import fcntl
+import os
+import sys
+from pathlib import Path
+import struct
+import time
+
+DRIVER = Path('/sys/bus/spi/drivers/surco_touch')
+PANEL = DRIVER / 'spi0.0' / 'touch_enabled'
+STATE = Path('/var/lib/surco/touch')
+KEYS = '/dev/input/by-path/platform-gpio-keys-event'
+EVENT = struct.Struct('@llHHi')
+
+
+def active():
+    return PANEL.read_text().strip() == "1"
+
+
+def apply(enabled):
+    if active() != enabled:
+        PANEL.write_text("1" if enabled else "0")
+    if active() != enabled:
+        raise RuntimeError('Panel did not reach requested state')
+    value = 'on\n' if enabled else 'off\n'
+    if not STATE.exists() or STATE.read_text() != value:
+        tmp = STATE.with_suffix('.tmp')
+        with tmp.open('w') as stream:
+            stream.write(value)
+            stream.flush()
+            os.fsync(stream.fileno())
+        tmp.replace(STATE)
+        fd = os.open(STATE.parent, os.O_DIRECTORY)
+        try:
+            os.fsync(fd)
+        finally:
+            os.close(fd)
+    print('Surco touch', value.strip(), flush=True)
+
+
+def change(action):
+    with (STATE.parent / 'touch.lock').open('a') as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        if action == 'restore':
+            apply(not STATE.exists() or STATE.read_text().strip() == 'on')
+        elif action in ('on', 'off', 'toggle'):
+            apply(not active() if action == 'toggle' else action == 'on')
+        else:
+            raise ValueError('Invalid panel action')
+
+
+def main():
+    if not DRIVER.is_dir():
+        raise RuntimeError('Surco panel driver unavailable')
+    if len(sys.argv) > 1:
+        change(sys.argv[1])
+        return
+    change('restore')
+    last = -1.0
+    with open(KEYS, 'rb', buffering=0) as buttons:
+        while True:
+            data = buttons.read(EVENT.size * 16)
+            if not data:
+                raise OSError('GPIO buttons disconnected')
+            for sec, usec, kind, code, value in EVENT.iter_unpack(data):
+                if (kind, code, value) != (1, 150, 1):
+                    continue
+                now = time.monotonic()
+                if now - last > 0.25:
+                    change("toggle")
+                    last = now
+
+
+if __name__ == '__main__':
+    main()

@@ -1,0 +1,19 @@
+[Unit]
+Description=Surco persistent touchscreen button
+After=systemd-modules-load.service local-fs.target
+Before=getty.target
+ConditionPathExists=/sys/bus/spi/devices/spi0.0/of_node/compatible
+StartLimitIntervalSec=0
+
+[Service]
+Type=simple
+StateDirectory=surco
+ExecStart=/usr/bin/python3 -B /usr/local/lib/surco/surco-panel
+Restart=on-failure
+RestartSec=3
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+
+[Install]
+WantedBy=multi-user.target

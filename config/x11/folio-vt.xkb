@@ -1,0 +1,15 @@
+// Experimental session map for the Latin American PHJ00 folio.
+xkb_keymap {
+    xkb_keycodes { include "evdev+aliases(qwerty)" };
+    xkb_types { include "complete" };
+    xkb_compatibility { include "complete" };
+    xkb_symbols {
+        include "pc+latam+inet(evdev)"
+        override key <AE01> { type[Group1]="CTRL+ALT",
+            symbols[Group1]=[ 1, exclam, bar, exclamdown, XF86Switch_VT_1 ] };
+        override key <AE02> { type[Group1]="CTRL+ALT",
+            symbols[Group1]=[ 2, quotedbl, NoSymbol, NoSymbol, XF86Switch_VT_2 ] };
+        override key <AE03> { type[Group1]="CTRL+ALT",
+            symbols[Group1]=[ 3, numbersign, periodcentered, sterling, XF86Switch_VT_3 ] };
+    };
+};

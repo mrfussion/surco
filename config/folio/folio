@@ -1,0 +1,40 @@
+#!/bin/sh
+set -eu
+case "$1" in
+ previous|play-pause|next)
+  sid=$(loginctl show-seat seat0 -p ActiveSession --value)
+  [ -n "$sid" ] || exit 0
+  uid=$(loginctl show-session "$sid" -p User --value)
+  [ -S "/run/user/$uid/bus" ] || exit 0
+  exec setpriv --reuid="$uid" --regid="$(id -g "$uid")" --init-groups --reset-env env DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/$uid/bus" playerctl "$1"
+  ;;
+ mute|up|down) ;;
+ *) exit 2 ;;
+esac
+exec 9>/run/phj-folio.lock
+flock 9
+state=/run/phj-folio.volume
+control='name=Digital Playback Volume'
+v=$(amixer -c Ventana cget "$control" | sed -n 's/^ *: values=//p')
+[ -n "$v" ] || exit 1
+case "$1" in
+ mute)
+  if [ "$v" = 0,0 ]; then
+   [ -s "$state" ] || exit 0
+   out=$(cat "$state")
+  else
+   echo "$v" > "$state"
+   out=0,0
+  fi ;;
+ up|down)
+  step=3
+  [ "$1" = up ] || step=-3
+  adjust() {
+   n=$(($1 + step))
+   [ "$n" -ge 0 ] || n=0
+   [ "$n" -le 96 ] || n=96
+   echo "$n"
+  }
+  out="$(adjust "${v%,*}"),$(adjust "${v#*,}")" ;;
+esac
+amixer -q -c Ventana cset "$control" "$out"

@@ -1,0 +1,41 @@
+#!/usr/bin/python3
+import json
+import os
+import subprocess
+import sys
+
+cmd = json.loads(os.environ.pop('SURCO_CLIENT', '[]'))
+helpers = []
+if cmd:
+    subprocess.run(['xset', 's', 'off'], check=False)
+    subprocess.run(['xset', '-dpms'], check=False)
+    if os.path.basename(cmd[0]) == 'scummvm':
+        os.environ.setdefault('SDL_RENDER_DRIVER', 'software')
+        os.environ['GALLIUM_DRIVER'] = 'softpipe'
+        os.environ['LIBGL_ALWAYS_SOFTWARE'] = '1'
+        os.environ['SDL_FRAMEBUFFER_ACCELERATION'] = '0'
+        cmd[1:1] = ['--fullscreen']
+        if cmd[0] == '/usr/games/scummvm':
+            cmd[0] = '/usr/local/bin/scummvm'
+    elif os.path.basename(cmd[0]) == 'xwax':
+        if len(cmd) == 1:
+            cmd.append('--dummy')
+        if '-g' not in cmd:
+            geometry = subprocess.check_output(['xrandr', '--current'], text=True)
+            size = geometry.split('current ', 1)[1].split(',', 1)[0].replace(' ', '')
+            cmd[1:1] = ['--no-decor', '-g', size + '+0+0']
+else:
+    cmd = ['/usr/local/bin/phj-openbox']
+try:
+    helpers.append(subprocess.Popen(['/usr/local/bin/phj-xrotate']))
+    if os.path.basename(cmd[0]) == "scummvm":
+        helpers.append(subprocess.Popen(["/usr/local/bin/surco-fit"]))
+    result = subprocess.call(cmd)
+    if result:
+        print('Surco:', cmd[0], 'exit', result, file=sys.stderr)
+    sys.exit(result if result >= 0 else 128 - result)
+finally:
+    for child in helpers:
+        child.terminate()
+    for child in helpers:
+        child.wait()

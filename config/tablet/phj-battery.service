@@ -1,0 +1,17 @@
+[Unit]
+Description=Surco EC battery telemetry
+
+[Service]
+ExecStart=/usr/bin/python3 -B /usr/local/lib/phj/battery.py
+RuntimeDirectory=phj-battery
+Restart=on-failure
+ProtectSystem=strict
+ProtectHome=yes
+NoNewPrivileges=yes
+DevicePolicy=closed
+DeviceAllow=/dev/i2c-5 r
+DeviceAllow=char-tty rw
+DeviceAllow=char-pts rw
+
+[Install]
+WantedBy=multi-user.target

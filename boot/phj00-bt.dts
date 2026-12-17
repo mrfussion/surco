@@ -1,0 +1,22 @@
+// SPDX-License-Identifier: GPL-2.0
+#include "tegra20-ventana.dts"
+
+/ {
+	aliases {
+		serial2 = &uartc;
+	};
+};
+
+&uartc {
+	compatible = "nvidia,tegra20-hsuart";
+	status = "okay";
+
+	bluetooth {
+		/* In this kernel the BCM4330 entry selects the generic BCM UART driver. */
+		compatible = "brcm,bcm4329-bt", "brcm,bcm4330-bt";
+		shutdown-gpios = <&gpio TEGRA_GPIO(U, 0) GPIO_ACTIVE_HIGH>;
+		device-wakeup-gpios = <&gpio TEGRA_GPIO(U, 1) GPIO_ACTIVE_HIGH>;
+		host-wakeup-gpios = <&gpio TEGRA_GPIO(U, 6) GPIO_ACTIVE_HIGH>;
+		max-speed = <115200>;
+	};
+};

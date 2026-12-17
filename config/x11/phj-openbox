@@ -1,0 +1,5 @@
+#!/bin/sh
+# Start an interactive terminal alongside the window manager.
+xsetroot -solid '#203344'
+xterm -fa 'DejaVu Sans Mono' -fs 12 -geometry 86x26+48+48 &
+exec openbox-session

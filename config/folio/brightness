@@ -1,0 +1,16 @@
+#!/bin/sh
+set -eu
+panel=/sys/class/backlight/backlight
+exec 9>/run/phj-brightness.lock
+flock 9
+current=$(cat "$panel/brightness")
+max=$(cat "$panel/max_brightness")
+case "$1" in
+ down) n=$((current-1)) ;;
+ up) n=$((current+1)) ;;
+ cycle) n=$((current % max + 1)) ;;
+ *) exit 2 ;;
+esac
+[ "$n" -ge 1 ] || n=1
+[ "$n" -le "$max" ] || n=$max
+echo "$n" > "$panel/brightness"

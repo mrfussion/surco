@@ -1,0 +1,257 @@
+#!/usr/bin/python3 -I
+"""Interactive Surco connections. Only open radios on explicit user actions."""
+import hashlib
+import os
+from pathlib import Path
+import re
+import socket
+import subprocess
+import sys
+import tempfile
+import time
+import unicodedata
+
+
+def clean(value):
+    return ''.join(c if c.isprintable() else '?' for c in value)[:100]
+
+
+def dialog(*args):
+    env = dict(os.environ, DIALOGOPTS='', DIALOGRC='/etc/surco/dialogrc', LC_ALL='C.UTF-8')
+    proc = subprocess.run(['/usr/bin/dialog', '--stdout', '--no-mouse', '--no-collapse', '--no-hot-list',
+                           '--title', ' Surco · Conexiones ', '--cancel-label', 'Volver',
+                           '--ok-label', 'Aceptar', *args], stdout=subprocess.PIPE, env=env)
+    if proc.returncode in (1, 255, 130):
+        return None
+    if proc.returncode:
+        raise RuntimeError('No se pudo dibujar el menú.')
+    return proc.stdout.decode('utf-8')
+
+
+def message(text):
+    dialog('--msgbox', text, '0', '0')
+
+
+def menu(title, rows):
+    if not rows:
+        message('No se encontraron resultados.')
+        return None
+    args = []
+    for i, (_, label) in enumerate(rows):
+        args.extend([str(i), ' ' + clean(label)])
+    result = dialog('--no-tags', '--menu', title, '0', '0', '10', *args)
+    return rows[int(result)][0] if result is not None else None
+
+
+def confirm(text):
+    if os.environ.get('SSH_CONNECTION') or os.environ.get('SSH_TTY'):
+        message('Cambiá la conexión desde una consola local para conservar SSH.')
+        return False
+    return dialog('--defaultno', '--yes-label', 'Sí', '--no-label', 'No',
+                  '--yesno', text, '0', '0') is not None
+
+
+def request(cmd):
+    with tempfile.TemporaryDirectory() as tmp, socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM) as client:
+        client.settimeout(4)
+        client.bind(tmp + '/w')
+        client.connect('/run/wpa_supplicant/wlan0')
+        client.send(cmd.encode('ascii'))
+        reply = client.recv(65535).decode('utf-8', 'replace').rstrip('\n')
+    if reply.startswith(('FAIL', 'UNKNOWN COMMAND')):
+        raise RuntimeError('wpa_supplicant rechazó la operación.')
+    return reply
+
+
+def status():
+    return dict(line.split('=', 1) for line in request('STATUS').splitlines() if '=' in line)
+
+
+def profiles():
+    return [(f[0], clean(f[1]), f[3]) for line in request('LIST_NETWORKS').splitlines()[1:]
+            if len(f := line.split('\t')) == 4 and f[0].isdigit()]
+
+
+def column(text, width):
+    result = ''
+    cells = 0
+    for ch in unicodedata.normalize('NFC', clean(text)):
+        if unicodedata.category(ch).startswith('M'):
+            continue
+        size = 2 if unicodedata.east_asian_width(ch) in ('W', 'F') else 1
+        if cells + size > width:
+            break
+        result += ch
+        cells += size
+    return result + ' ' * (width - cells)
+
+
+def network_row(name, signal, mode, width):
+    return f'{column(name, width)}  {signal:>8}  {mode:<13}'
+
+
+def nearby():
+    request('SCAN')
+    dialog('--infobox', 'Buscando redes Wi-Fi…', '0', '0')
+    time.sleep(3)
+    networks = {}
+    for line in request('SCAN_RESULTS').splitlines()[1:]:
+        fields = line.split('\t', 4)
+        if len(fields) != 5:
+            continue
+        _, _, signal, flags, ssid = fields
+        if not ssid or not re.fullmatch(r'-?[0-9]+', signal):
+            continue
+        supported = 'WPA2-PSK' in flags and '\\' not in ssid and ssid.isprintable()
+        label = 'WPA2' if supported else 'solo consulta'
+        networks.setdefault((ssid, supported), (int(signal), label))
+    return sorted(networks.items(), key=lambda item: -item[1][0])
+
+
+def choose_network():
+    networks = nearby()
+    if not networks:
+        message('No se encontraron redes.')
+        return None
+    cols = os.get_terminal_size(2).columns
+    width = min(32, max(8, cols - 43))
+    header = network_row('RED WI-FI', 'SEÑAL', 'ACCESO', width)
+    args = []
+    for i, ((name, _), (signal, label)) in enumerate(networks):
+        row = network_row(name, f'{signal} dBm', label, width)
+        args.extend([str(i), ' ' + row])
+    result = dialog('--no-tags', '--menu', '   ' + header, '0', str(width + 37),
+                    str(min(10, len(networks))), *args)
+    return networks[int(result)][0] if result is not None else None
+
+
+def new_profile(ssid, password):
+    raw = ssid.encode('utf-8')
+    if not 1 <= len(raw) <= 32 or not 8 <= len(password.encode()) <= 63:
+        raise ValueError('La contraseña WPA2 debe tener de 8 a 63 bytes.')
+    # Keep the passphrase and derived PSK out of argv, files and error messages.
+    key = hashlib.pbkdf2_hmac('sha1', password.encode(), raw, 4096, 32).hex()
+    number = request('ADD_NETWORK')
+    if not number.isdigit():
+        raise RuntimeError('No se pudo crear el perfil.')
+    try:
+        for opt in ('ssid ' + raw.hex(), 'key_mgmt WPA-PSK', 'proto RSN', 'psk ' + key):
+            request('SET_NETWORK ' + number + ' ' + opt)
+    except BaseException:
+        request('REMOVE_NETWORK ' + number)
+        raise
+    return number
+
+
+def connect(number, name):
+    if not confirm('¿Conectar a ' + clean(name) + '? Puede cortar la conexión actual. '
+                   'La selección dura hasta reiniciar wpa_supplicant.'):
+        return
+    old = status()
+    original = profiles()
+    created = number is None
+    if created:
+        secret = dialog('--passwordbox', 'Contraseña WPA2 para ' + clean(name), '9', '58')
+        if secret is None:
+            return
+        number = new_profile(name, secret)
+        del secret
+    success = False
+    try:
+        dialog('--infobox', 'Conectando…', '0', '0')
+        request('SELECT_NETWORK ' + number)
+        request('RECONNECT')
+        for _ in range(20):
+            time.sleep(1)
+            current = status()
+            if current.get('id') == number and current.get('wpa_state') == 'COMPLETED':
+                success = True
+                break
+    finally:
+        if not success:
+            if created:
+                request('REMOVE_NETWORK ' + number)
+            previous = old.get('id', '')
+            if previous.isdigit():
+                request('SELECT_NETWORK ' + previous)
+            for ident, _, flags in original:
+                request(('DISABLE_NETWORK ' if '[DISABLED]' in flags else 'ENABLE_NETWORK ') + ident)
+            if old.get('wpa_state') == 'DISCONNECTED':
+                request('DISCONNECT')
+    if success:
+        message('Enlace Wi-Fi establecido. Si cambiaste de red y no tenés IP válida, '
+                'ejecutá sudo systemctl restart phj-dhcp.')
+    else:
+        message('No se confirmó el enlace. Se solicitó volver a la selección anterior.')
+
+
+def wifi():
+    while True:
+        s = status()
+        title = ('Wi-Fi · ' + clean(s.get('ssid', 'sin red')) + ' · ' +
+                 clean(s.get('ip_address', 'sin IPv4')))
+        action = menu(title, [('scan', 'Buscar redes cercanas'),
+                              ('known', 'Elegir un perfil configurado'),
+                              ('reconnect', 'Reconectar'),
+                              ('disconnect', 'Desconectar')])
+        if action is None:
+            return
+        if action == 'scan':
+            picked = choose_network()
+            if picked:
+                name, supported = picked
+                if supported:
+                    connect(None, name)
+                else:
+                    message('Usá un perfil configurado para esta red.')
+        elif action == 'known':
+            rows = [((n, name), name + ('  ·  actual' if '[CURRENT]' in flags else ''))
+                    for n, name, flags in profiles()]
+            picked = menu('Perfiles disponibles', rows)
+            if picked:
+                connect(*picked)
+        elif confirm('¿Desconectar el Wi-Fi?' if action == 'disconnect' else '¿Reconectar el Wi-Fi?'):
+            request(action.upper())
+
+
+def bluetooth():
+    if ('systemd.mask=bluetooth.service' in Path('/proc/cmdline').read_text().split()
+            or not any(Path('/sys/class/bluetooth').glob('hci[0-9]*'))
+            or subprocess.call(['/usr/bin/systemctl', 'is-active', '--quiet', 'bluetooth'])):
+        message('Bluetooth inactivo. En BT2 está bloqueado por un cuelgue anterior. '
+                'No se encendió la radio.')
+        return
+
+    def blue(*args):
+        return subprocess.run(['/usr/bin/bluetoothctl', '--timeout', '10', *args],
+                              capture_output=True, text=True, timeout=15).stdout
+
+    while True:
+        rows = []
+        for line in blue('devices', 'Paired').splitlines():
+            m = re.fullmatch(r'Device ((?:[0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}) (.+)', line)
+            if m:
+                rows.append((m[1], m[2] + ' · ' + m[1]))
+        addr = menu('Bluetooth · dispositivos ya emparejados', rows)
+        if addr is None:
+            return
+        connected = 'Connected: yes' in blue('info', addr)
+        if confirm(('¿Desconectar ' if connected else '¿Conectar ') + addr + '?'):
+            blue('disconnect' if connected else 'connect', addr)
+            message('Conectado' if 'Connected: yes' in blue('info', addr) else 'Desconectado')
+
+
+if __name__ == '__main__':
+    if not sys.stdin.isatty() or not sys.stderr.isatty():
+        sys.exit('Abrí el menú desde una terminal.')
+    try:
+        {'wifi': wifi, 'bt': bluetooth}[sys.argv[1]]()
+    except PermissionError:
+        sys.exit('Se requiere el grupo netdev para Wi-Fi. Volvé a iniciar sesión.')
+    except (OSError, RuntimeError, ValueError, subprocess.TimeoutExpired) as exc:
+        sys.exit('Surco · ' + str(exc))
+    except KeyboardInterrupt:
+        sys.exit(130)
+    finally:
+        if os.getenv('TERM') != 'dumb':
+            os.write(2, b'\x1b[0m\x1b[H\x1b[2J')

@@ -1,0 +1,29 @@
+diff --git a/src/main.c b/src/main.c
+index b1111e7..63060cc 100644
+--- a/src/main.c
++++ b/src/main.c
+@@ -31,7 +31,24 @@
+ #include <stdlib.h>
+ #include <errno.h>
+ #include <string.h>
++#ifdef __APPLE__
++#include <stdarg.h>
++static void error(int status, int errnum, const char *format, ...)
++{
++	va_list args;
++
++	va_start(args, format);
++	vfprintf(stderr, format, args);
++	va_end(args);
++	if (errnum)
++		fprintf(stderr, ": %s", strerror(errnum));
++	fputc('\n', stderr);
++	if (status)
++		exit(status);
++}
++#else
+ #include <error.h>
++#endif
+ #include <sys/types.h>
+ #include <sys/stat.h>
+ #include <fcntl.h>

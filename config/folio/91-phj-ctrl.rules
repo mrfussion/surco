@@ -1,0 +1,1 @@
+ACTION=="add", SUBSYSTEM=="input", KERNEL=="event*", ENV{ID_VENDOR_ID}=="1241", ENV{ID_MODEL_ID}=="0003", ENV{ID_MODEL}=="ThinkPad_Tablet", SYMLINK=="input/by-id/usb-Lenovo_ThinkPad_Tablet-event-if01", ENV{KEYBOARD_KEY_c0040}="leftctrl", RUN{builtin}+="keyboard"

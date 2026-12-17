@@ -1,0 +1,28 @@
+#!/bin/sh
+# Run as the graphical user, using that session's X authority.
+parent=$PPID
+out=$(xrandr --query | awk '/^(LVDS|eDP|DSI)[^ ]* connected/{print $1;exit}')
+[ -n "$out" ] || exit 0
+last=
+panel=
+while kill -0 "$parent" 2>/dev/null; do
+    if read -r angle mode </run/phj-rotate/state && [ "$angle" != "$last" ]; then
+        case $angle in
+            0) pos=normal ;;
+            1) pos=right ;;
+            2) pos=inverted ;;
+            3) pos=left ;;
+            *) exit 1 ;;
+        esac
+        xrandr --output "$out" --rotate "$pos" || exit 1
+        panel=
+        last=$angle
+    fi
+    node=/dev/input/by-path/platform-7000d400.spi-cs-0-event
+    if [ ! -e "$node" ]; then
+        panel=
+    elif [ -z "$panel" ] && [ -n "$last" ]; then
+        /usr/local/bin/surco-touch rotate "$last" 2>/dev/null && panel=ready
+    fi
+    sleep 1
+done

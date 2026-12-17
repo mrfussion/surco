@@ -1,0 +1,147 @@
+diff --git a/snd-rane-sl3/sl3_pcm.c b/snd-rane-sl3/sl3_pcm.c
+index e24486c..a77a0e0 100644
+--- a/snd-rane-sl3/sl3_pcm.c
++++ b/snd-rane-sl3/sl3_pcm.c
+@@ -28,7 +28,7 @@ static const struct snd_pcm_hardware sl3_pcm_hw = {
+ 	.channels_min =		SL3_NUM_CHANNELS,
+ 	.channels_max =		SL3_NUM_CHANNELS,
+ 	.buffer_bytes_max =	256 * 1024,
+-	.period_bytes_min =	SL3_BYTES_PER_FRAME,
++	.period_bytes_min =	SL3_ISO_PACKETS * SL3_MAX_PACKET_SIZE,
+ 	.period_bytes_max =	128 * 1024,
+ 	.periods_min =		2,
+ 	.periods_max =		1024,
+@@ -114,12 +114,27 @@ static int sl3_pcm_hw_params(struct snd_pcm_substream *substream,
+ {
+ 	struct sl3_device *dev = snd_pcm_substream_chip(substream);
+ 	unsigned int rate = params_rate(params);
++	int err;
+ 
+ 	if (dev->disconnected)
+ 		return -ENODEV;
+ 
+ 	/* Use the full rate switching sequence (handles URB stop/restart) */
+-	return sl3_set_sample_rate(dev, rate);
++	err = sl3_set_sample_rate(dev, rate);
++	if (err < 0)
++		return err;
++	return snd_pcm_lib_alloc_vmalloc_buffer(substream,
++						params_buffer_bytes(params));
++}
++
++static int sl3_pcm_hw_free(struct snd_pcm_substream *substream)
++{
++	struct sl3_device *dev = snd_pcm_substream_chip(substream);
++	struct sl3_stream *stream = substream->stream == SNDRV_PCM_STREAM_PLAYBACK ?
++				    &dev->playback : &dev->capture;
++
++	sl3_urb_stop(dev, stream);
++	return snd_pcm_lib_free_vmalloc_buffer(substream);
+ }
+ 
+ static int sl3_pcm_prepare(struct snd_pcm_substream *substream)
+@@ -236,6 +251,9 @@ static const struct snd_pcm_ops sl3_playback_ops = {
+ 	.open =		sl3_pcm_open,
+ 	.close =	sl3_pcm_close,
+ 	.hw_params =	sl3_pcm_hw_params,
++	.hw_free =	sl3_pcm_hw_free,
++	.page =		snd_pcm_lib_get_vmalloc_page,
++	.ioctl =	snd_pcm_lib_ioctl,
+ 	.prepare =	sl3_pcm_prepare,
+ 	.trigger =	sl3_pcm_trigger,
+ 	.pointer =	sl3_pcm_pointer,
+@@ -245,6 +263,9 @@ static const struct snd_pcm_ops sl3_capture_ops = {
+ 	.open =		sl3_pcm_open,
+ 	.close =	sl3_pcm_close,
+ 	.hw_params =	sl3_pcm_hw_params,
++	.hw_free =	sl3_pcm_hw_free,
++	.page =		snd_pcm_lib_get_vmalloc_page,
++	.ioctl =	snd_pcm_lib_ioctl,
+ 	.prepare =	sl3_pcm_prepare,
+ 	.trigger =	sl3_pcm_trigger,
+ 	.pointer =	sl3_pcm_pointer,
+@@ -289,12 +310,10 @@ int sl3_pcm_init(struct sl3_device *dev)
+ 	snd_pcm_set_ops(pcm, SNDRV_PCM_STREAM_PLAYBACK, &sl3_playback_ops);
+ 	snd_pcm_set_ops(pcm, SNDRV_PCM_STREAM_CAPTURE, &sl3_capture_ops);
+ 
+-	snd_pcm_set_managed_buffer_all(pcm, SNDRV_DMA_TYPE_VMALLOC, NULL,
+-				       0, 0);
+-
+ 	return 0;
+ 
+ err_free_card:
++	card->private_free = NULL;
+ 	snd_card_free(card);
+ 	dev->card = NULL;
+ 	return err;
+diff --git a/snd-rane-sl3/sl3_urb.c b/snd-rane-sl3/sl3_urb.c
+index c4db23a..bc8ab74 100644
+--- a/snd-rane-sl3/sl3_urb.c
++++ b/snd-rane-sl3/sl3_urb.c
+@@ -291,8 +291,7 @@ void sl3_urb_stop(struct sl3_device *dev, struct sl3_stream *stream)
+ 	bool is_playback = (stream == &dev->playback);
+ 	int i;
+ 
+-	if (!stream->running)
+-		return;
++	/* STOP can clear running before the last completion returns. */
+ 
+ 	stream->running = false;
+ 
+@@ -338,12 +337,6 @@ static void sl3_playback_complete(struct urb *urb)
+ 				     "playback URB[%d] overflow\n",
+ 				     ctx->index);
+ 		goto resubmit;
+-	case -EPIPE:
+-		dev_warn_ratelimited(&dev->intf->dev,
+-				     "playback URB[%d] stall, clearing halt\n",
+-				     ctx->index);
+-		usb_clear_halt(dev->udev, urb->pipe);
+-		goto resubmit;
+ 	default:
+ 		dev_warn_ratelimited(&dev->intf->dev,
+ 				     "playback URB[%d] error: %d\n",
+@@ -426,12 +419,6 @@ static void sl3_capture_complete(struct urb *urb)
+ 				     "capture URB[%d] overflow\n",
+ 				     ctx->index);
+ 		goto resubmit;
+-	case -EPIPE:
+-		dev_warn_ratelimited(&dev->intf->dev,
+-				     "capture URB[%d] stall, clearing halt\n",
+-				     ctx->index);
+-		usb_clear_halt(dev->udev, urb->pipe);
+-		goto resubmit;
+ 	default:
+ 		dev_warn_ratelimited(&dev->intf->dev,
+ 				     "capture URB[%d] error: %d\n",
+@@ -468,7 +455,8 @@ static void sl3_capture_complete(struct urb *urb)
+ 
+ 		total_samples += samples;
+ 
+-		if (!runtime || !runtime->dma_area || !bytes)
++		if (!runtime || !runtime->dma_area || !runtime->buffer_size ||
++		    !runtime->period_size || !bytes)
+ 			continue;
+ 
+ 		/* Copy packet data into ring buffer, handling wraparound */
+@@ -494,7 +482,7 @@ static void sl3_capture_complete(struct urb *urb)
+ 		stream->transfer_done += samples;
+ 	}
+ 
+-	if (sub && runtime) {
++	if (sub && runtime && runtime->period_size) {
+ 		while (stream->transfer_done >= runtime->period_size) {
+ 			stream->transfer_done -= runtime->period_size;
+ 			do_elapsed = true;
+diff --git a/snd-rane-sl3/sl3_usb.c b/snd-rane-sl3/sl3_usb.c
+index 09ab28a..4e5a9a7 100644
+--- a/snd-rane-sl3/sl3_usb.c
++++ b/snd-rane-sl3/sl3_usb.c
+@@ -6,6 +6,7 @@
+  */
+ 
+ #include <linux/module.h>
++#include <linux/slab.h>
+ #include <linux/usb.h>
+ 
+ #include "sl3.h"

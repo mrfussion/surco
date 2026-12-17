@@ -1,0 +1,8 @@
+#!/bin/sh
+case ${1:-} in
+    alternar) sudo systemctl kill --kill-who=main --signal=USR1 phj-rotate.service || exit 1; sleep 1 ;;
+    '') ;;
+    *) echo "Uso: rotacion [alternar]" >&2; exit 2 ;;
+esac
+read -r angle mode </run/phj-rotate/state || exit 1
+echo "Rotación $mode, $((angle*90)) grados"
