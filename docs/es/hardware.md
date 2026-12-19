@@ -38,6 +38,14 @@ La funda USB 1241:0003 expone un teclado y controles multimedia. Las reglas de [
 
 Editá /etc/phj00/keys.conf (1 para pulsar, 2 para repetir) y ejecutá `systemctl restart 'phj-folio@*.service'`. El script /usr/local/lib/phj/folio controla Digital Playback Volume de Ventana en pasos de 2,25 dB con tope de 0 dB. Silencio guarda el nivel en /run y una segunda pulsación lo restaura. Verificamos físicamente bajar volumen de 96 a 93 en ambos canales. Para anterior, pausa/reproducción y siguiente hace falta una sesión local activa con un reproductor MPRIS. Falta probar esas tres teclas con música.
 
+Los botones de volumen integrados usan `gpio-keys` y comparten el control de audio con la funda. La instancia independiente solo procesa volumen para preservar los atajos de la tablet. Desde la raíz del repositorio, ejecutá como root y reiniciá la tablet.
+
+```sh
+install -m 0644 config/folio/volume.conf /etc/phj00/
+install -m 0644 config/folio/phj-volume@.service /etc/systemd/system/
+install -m 0644 config/folio/92-phj-volume.rules /etc/udev/rules.d/
+```
+
 En las consolas de texto phj-vt.service carga /etc/phj00/console.map para cambiar a tty1, tty2 y tty3 con Ctrl+Alt+1, 2 y 3. KEY_HOMEPAGE vuelve a tty1. KEY_ZOOMOUT y KEY_ZOOMIN cambian el brillo entre 1 y 7 mediante /usr/local/lib/phj/brightness. KEY_BRIGHTNESS_CYCLE recorre esos niveles si el teclado envía ese evento. El control del panel se probó de 6 a 5 y de vuelta a 6. Falta confirmar los símbolos físicos.
 
 La tecla Ctrl/Menú de la funda enviaba KEY_MENU (c0040). La regla 91-phj-ctrl.rules la convierte en Ctrl izquierdo solo para esa interfaz Lenovo. Con Ctrl real, Ctrl+Alt+←/→ necesitaba su propio mapeo en console.map. Conservamos Alt+←/→ para recorrer consolas y Ctrl+Alt+1/2/3 para elegir una directamente. Los mapas de loadkeys se aplican en modo texto.

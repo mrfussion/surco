@@ -1,0 +1,1 @@
+ACTION=="add", SUBSYSTEM=="input", KERNEL=="event*", ATTRS{name}=="gpio-keys", ATTRS{phys}=="gpio-keys/input0", TAG+="systemd", ENV{SYSTEMD_WANTS}+="phj-volume@%k.service"

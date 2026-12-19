@@ -38,6 +38,14 @@ USB device 1241:0003 exposes keyboard and consumer control interfaces. The [conf
 
 Edit /etc/phj00/keys.conf (1 for press, 2 for repeat) and run `systemctl restart 'phj-folio@*.service'`. The /usr/local/lib/phj/folio helper adjusts Ventana Digital Playback Volume in 2.25 dB steps capped at 0 dB. Mute saves the level in /run and restores it on the second press. One physical volume-down press changed both channels from 96 to 93. Previous, play/pause and next require an active local session with an MPRIS player. Playback testing is pending.
 
+The built-in volume buttons use `gpio-keys` and share the audio helper with the folio. A separate instance handles only volume to preserve tablet shortcuts. Run these commands as root from the repository root and reboot the tablet.
+
+```sh
+install -m 0644 config/folio/volume.conf /etc/phj00/
+install -m 0644 config/folio/phj-volume@.service /etc/systemd/system/
+install -m 0644 config/folio/92-phj-volume.rules /etc/udev/rules.d/
+```
+
 On text consoles phj-vt.service loads /etc/phj00/console.map for Ctrl+Alt+1, 2 and 3 to select tty1, tty2 and tty3. KEY_HOMEPAGE returns to tty1. KEY_ZOOMOUT and KEY_ZOOMIN adjust brightness from 1 to 7 through /usr/local/lib/phj/brightness. KEY_BRIGHTNESS_CYCLE cycles through those levels if emitted. The panel was tested from 6 to 5 and back to 6. Physical legends still need verification.
 
 The folio Ctrl/Menu key emitted KEY_MENU (c0040). The 91-phj-ctrl.rules rule maps it to left Ctrl only on that Lenovo interface. With Ctrl recognized, Ctrl+Alt+Left/Right needed explicit bindings in console.map. Alt+Left/Right still cycles consoles and Ctrl+Alt+1/2/3 selects one directly. The loadkeys maps apply in text mode.
