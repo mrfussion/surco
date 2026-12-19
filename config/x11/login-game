@@ -1,0 +1,53 @@
+#!/usr/bin/python3
+import glob, pathlib, select, struct, subprocess, time
+P = pathlib.Path
+def active():
+    return P('/sys/class/tty/tty0/active').read_text().strip()
+def login():
+    tty = active()
+    if tty not in ('tty1','tty2','tty3'):
+        return None
+    pid = subprocess.check_output(['systemctl','show','-p','MainPID','--value','getty@'+tty],text=True).strip()
+    try:
+        if P('/proc/'+pid+'/comm').read_text().strip() == 'agetty':
+            return tty,pid
+    except FileNotFoundError:
+        pass
+def launch(origin):
+    if login()!=origin or subprocess.run(['pgrep','-x','Xorg']).returncode != 1:
+        return
+    print('Starting from',origin,flush=True)
+    try:
+        subprocess.run(['chvt','8'],check=True)
+        subprocess.run(['systemctl','start','--wait','surco-game.service'])
+    finally:
+        if active()=='tty8':
+            subprocess.run(['chvt',origin[0][3:]],check=True)
+    print('Session ended',flush=True)
+
+def main():
+    dev = next(P(s).name for s in glob.glob('/sys/class/input/event*')
+               if (P(s)/'device/name').read_text().strip()=='gpio-keys'
+               and (P(s)/'device/phys').read_text().strip()=='gpio-keys/input0')
+    event = struct.Struct('@llHHi')
+    with open('/dev/input/'+dev,'rb',buffering=0) as f:
+        deadline = None
+        while True:
+            wait = None if deadline is None else max(0,deadline-time.monotonic())
+            if not select.select([f],[],[],wait)[0]:
+                deadline = None
+                launch(origin)
+                continue
+            _,_,typ,key,val = event.unpack(f.read(event.size))
+            if typ==0 and key==3:
+                deadline=None
+            if typ==1 and key==172:
+                if val==1:
+                    start=time.monotonic()
+                    origin=login()
+                    deadline=start+3 if origin else None
+                elif val==0:
+                    deadline=None
+
+if __name__ == "__main__":
+    main()

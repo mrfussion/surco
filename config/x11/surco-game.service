@@ -1,0 +1,23 @@
+[Unit]
+Description=Surco ScummVM on dedicated VT
+Conflicts=getty@tty8.service
+After=systemd-logind.service getty@tty8.service
+
+[Service]
+User=surco-game
+PAMName=login
+WorkingDirectory=/var/lib/surco-game
+Environment=HOME=/var/lib/surco-game
+Environment=XDG_SESSION_TYPE=x11
+Environment=PATH=/usr/local/bin:/usr/bin:/bin:/usr/games
+TTYPath=/dev/tty8
+StandardInput=tty
+StandardOutput=journal
+StandardError=journal
+TTYReset=yes
+TTYVHangup=yes
+TTYVTDisallocate=yes
+ReadOnlyPaths=/srv/surco-games
+NoNewPrivileges=yes
+ExecStart=/usr/local/bin/surco-x scummvm
+TimeoutStopSec=10

@@ -30,6 +30,8 @@ try:
     helpers.append(subprocess.Popen(['/usr/local/bin/phj-xrotate']))
     if os.path.basename(cmd[0]) == "scummvm":
         helpers.append(subprocess.Popen(["/usr/local/bin/surco-fit"]))
+        if os.access("/usr/local/bin/surco-menu-hold", os.X_OK):
+            helpers.append(subprocess.Popen(["/usr/local/bin/surco-menu-hold"]))
     result = subprocess.call(cmd)
     if result:
         print('Surco:', cmd[0], 'exit', result, file=sys.stderr)

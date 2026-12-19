@@ -1,0 +1,13 @@
+[Unit]
+Description=Surco Home hold at local login
+After=systemd-logind.service
+StartLimitIntervalSec=0
+[Service]
+ExecStart=/usr/local/lib/surco/login-game
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=yes
+ProtectHome=yes
+ProtectSystem=strict
+[Install]
+WantedBy=multi-user.target

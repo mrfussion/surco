@@ -1,0 +1,37 @@
+#!/usr/bin/python3
+"""Open ScummVM's global menu once per three-second Home hold."""
+import ctypes as c
+import time
+
+x = c.CDLL('libX11.so.6')
+xt = c.CDLL('libXtst.so.6')
+display = c.c_void_p
+x.XOpenDisplay.restype = display
+d = display(x.XOpenDisplay(None))
+if not d:
+    raise SystemExit('No X display')
+xt.XTestFakeKeyEvent.argtypes = [display, c.c_uint, c.c_int, c.c_ulong]
+x.XKeysymToKeycode.restype = c.c_ubyte
+home, ctrl, f5 = (x.XKeysymToKeycode(d, k) for k in (0x1008ff18, 0xffe3, 0xffc2))
+if not all((home, ctrl, f5)):
+    raise SystemExit('Missing X key mapping')
+keys = (c.c_ubyte * 32)()
+
+def held(key):
+    return keys[key // 8] & (1 << (key % 8))
+
+deadline = None
+while True:
+    x.XQueryKeymap(d, keys)
+    if not held(home):
+        deadline = None
+    elif deadline is None:
+        deadline = time.monotonic() + 3
+    elif time.monotonic() >= deadline:
+        deadline = float('inf')
+        if not held(ctrl) and not held(f5):
+            for key, down in ((ctrl, 1), (f5, 1), (f5, 0), (ctrl, 0)):
+                xt.XTestFakeKeyEvent(d, key, down, 0)
+            x.XFlush(d)
+            print('ScummVM menu shortcut sent', flush=True)
+    time.sleep(0.05)

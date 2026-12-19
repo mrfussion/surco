@@ -53,6 +53,8 @@ Ejecutá `make check` con Bash, Make y Python 3.9+ para las pruebas locales. Ant
 
 ## Sesión gráfica opcional
 
+[ScummVM sin teclado, audio y djcmd](docs/es/media.md)
+
 [Openbox con startx desde una cuenta común](docs/es/x11.md)
 
 ## Licencia
