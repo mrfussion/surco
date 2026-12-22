@@ -1,4 +1,10 @@
 #!/bin/sh
-# Surco graphics defaults apply only to ScummVM.
 export GALLIUM_DRIVER=softpipe LIBGL_ALWAYS_SOFTWARE=1 SDL_RENDER_DRIVER=software SDL_FRAMEBUFFER_ACCELERATION=0
+lib=/var/lib/surco-scummvm
+if [ "$(id -u)" != 0 ] && [ -w "$lib" ]; then
+    umask 007
+    exec 9<"$lib"
+    flock -n 9 || { echo "ScummVM is already running in another session." >&2; exit 1; }
+    set -- --config="$lib/scummvm.ini" --savepath="$lib/saves" "$@"
+fi
 exec /usr/games/scummvm --gfx-mode=surfacesdl --renderer=software --scaler=normal "$@"

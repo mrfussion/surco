@@ -53,7 +53,7 @@ Run `make check` with Bash, Make and Python 3.9+ for offline checks. See [contri
 
 ## Optional graphical session
 
-[Keyboard-free ScummVM, audio and djcmd](docs/en/media.md)
+[Shared ScummVM, NetSurf, audio and djcmd](docs/en/media.md)
 
 [Openbox with startx from a regular account](docs/en/x11.md)
 

@@ -20,6 +20,26 @@ systemctl enable --now surco-login-game.service
 
 Place your games in /srv/surco-games with read access for surco-game. Add them from the launcher. The service makes this directory read-only. The test tablet used an existing library mounted read-only at that path. Saves live in /var/lib/surco-game/.local/share/scummvm/saves. To disable passwordless access, exit the game and run `systemctl disable --now surco-login-game.service`.
 
+## Share the library and saves
+
+Close ScummVM and run these commands as root from the repository root. Anyone with access to the button can change shared settings and overwrite saves. Use this optional mode only on a trusted tablet. The button session also receives the permissions of the `users` group.
+
+```sh
+apt-get install util-linux
+install -m755 config/x11/scummvm /usr/local/bin/scummvm
+install -d -o root -g users -m 2770 /var/lib/surco-scummvm /var/lib/surco-scummvm/saves
+install -Dm644 config/x11/shared-library.conf /etc/systemd/system/surco-game.service.d/library.conf
+systemctl daemon-reload
+```
+
+Check that `id -nG` lists `users` for your account. Open `surco x scummvm` and add games from `/srv/surco-games`. The button and members of that group use `/var/lib/surco-scummvm/scummvm.ini` and its sibling `saves` directory. Only one shared session can run at a time. Invoking `/usr/games/scummvm` directly bypasses the launcher.
+
+Existing profiles stay in place. To migrate, back up both profiles and copy saves from each `~/.local/share/scummvm/saves` without overwriting occupied slots. Preserve game IDs when importing settings. Use paths readable by both sessions. We tested Maniac Mansion Deluxe in AGS with extracted data including all five numbered files.
+
+## NetSurf
+
+Install `netsurf-gtk`. Close the browser and run `python3 tools/setup-netsurf.py` as a regular user from the repository root. Search with DuckDuckGo Lite from the home page. We tested a query in NetSurf 3.10 on the PHJ00. The address bar may treat words as URLs. Existing files are backed up with a `.before-lite` suffix in the NetSurf configuration directory.
+
 ## Audio
 
 Disabling DAC Companding on the PHJ00 with WM8903 and linear PCM resolved distortion in Full Throttle. This affects all playback. As root, check the setting and try the change. Use `alsactl store Ventana` only if you want to persist all current mixer levels.
